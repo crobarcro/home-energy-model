@@ -3,13 +3,13 @@
 import csv
 import io
 import math
-import os
-import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
 from requests.auth import AuthBase, HTTPBasicAuth
+
+from . import credentials
 
 UTC = timezone.utc
 START = datetime(2026, 11, 29, tzinfo=UTC)
@@ -127,30 +127,21 @@ def import_csv(path, root=DATA):
 
 
 class ProxyBasic(AuthBase):
+    def __init__(self, placeholder):
+        self.placeholder = placeholder
+
     def __call__(self, request):
-        request.headers["Authorization"] = "Basic " + os.environ["OCTOPUS_BASIC_B64"]
+        request.headers["Authorization"] = "Basic " + self.placeholder
         return request
 
 
-def configured():
-    return bool(
-        os.getenv("OCTOPUS_MPAN")
-        and os.getenv("OCTOPUS_METER_SERIAL")
-        and (bool(os.getenv("OCTOPUS_BASIC_B64")) != bool(os.getenv("OCTOPUS_API_KEY")))
-    )
-
-
 def sync(root=DATA, end=None, full=False, get=requests.get):
-    if not configured():
-        raise ValueError("Credentials missing or ambiguous")
-    mpan = os.environ["OCTOPUS_MPAN"]
-    serial = os.environ["OCTOPUS_METER_SERIAL"]
-    if not re.fullmatch(r"[0-9]{13}", mpan) or not re.fullmatch(r"[a-zA-Z0-9-]{1,32}", serial):
-        raise ValueError("Invalid identifiers")
+    values = credentials.resolve()
+    mpan, serial = values[credentials.MPAN], values[credentials.SERIAL]
     auth = (
-        ProxyBasic()
-        if os.getenv("OCTOPUS_BASIC_B64")
-        else HTTPBasicAuth(os.environ["OCTOPUS_API_KEY"], "")
+        ProxyBasic(values[credentials.BASIC])
+        if credentials.BASIC in values
+        else HTTPBasicAuth(values[credentials.KEY], "")
     )
     url = f"{HOST}/v1/electricity-meter-points/{mpan}/meters/{serial}/consumption/"
     old = load(root)

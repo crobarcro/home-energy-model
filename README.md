@@ -44,6 +44,23 @@ home-energy-model report --measured
 
 Provide interval_start, interval_end and consumption in kWh, or Start, End and Consumption (kWh). Use ISO timestamps with Z or UTC offsets. Select the calendar year in site YAML. Measured slots are flagged and replace their synthetic counterparts. No observations in that year is an error. Never import synthetic test rows into a live dataset. Back up raw files privately.
 
+### Automatic credentials
+
+Run the helper from a trusted checkout. It uses one source for each sync.
+
+1. A complete environment takes precedence. Supply OCTOPUS_API_KEY, OCTOPUS_MPAN and OCTOPUS_METER_SERIAL. See [Cloud instructions](docs/codex-cloud-setup.md) for the proxy alternative. Partial settings stop the import.
+2. For Zoho Vault on Linux, put those three names in password-type custom columns of one record. Prefer a dedicated record. Install and sign in to the official zv CLI, then run the following once per checkout. Enter the numeric record ID at the hidden prompt.
+
+   ```bash
+   zv unlock
+   bash scripts/import-octopus.sh --setup-zoho
+   ```
+
+   This saves or replaces only the reference in ignored `private/zoho-id` with mode 0600 and checks the fields. Remove that file to disconnect Zoho. A locked vault requires `zv unlock` in your terminal. Never pass the master password as an argument. The CLI returns the entire unmasked record into a private pipe, including any unrelated login password. The importer selects just the three custom columns. The reference can appear in the local zv process arguments. Never run the unmask command directly in a terminal or transcript.
+3. With neither source configured, the interactive helper still asks for hidden input. CSV import and report generation do not query Zoho.
+
+Use `bash scripts/import-octopus.sh` for a full refresh and report. For incremental updates use `.venv/bin/home-energy-model octopus sync` followed by `.venv/bin/home-energy-model report --measured`. The `octopus status` command checks source presence without opening the vault. Use `octopus check` to resolve and validate field formats without calling Octopus. Success does not verify API access or meter ownership. No scheduled job is installed.
+
 ## Replace synthetic weather
 
 After PVGIS service resumes, request an ERA5 year with the same leap status as the model year. Example for the 2026 replay:
