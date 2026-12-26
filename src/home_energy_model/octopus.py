@@ -160,12 +160,18 @@ def sync(root=DATA, end=None, full=False, get=requests.get):
     if end <= begin:
         raise ValueError("Empty collection window")
     folder = archive(root)
-    rows = []
-    for page in range(1, 10001):
+    # Avoid offset pagination across a changing or inconsistently ordered result set.
+    # 30 UTC days fit in one requested page. Subdivide if a smaller cap is applied.
+    fresh = {}
+    requests_sent = 0
+    retries = 0
+
+    def read_window(left, right, depth=0):
+        nonlocal requests_sent, retries
         response = get(
             url,
             params=dict(
-                period_from=z(begin), period_to=z(end), order_by="period", page_size=100, page=page
+                period_from=z(left), period_to=z(right), order_by="period", page_size=1500, page=1
             ),
             auth=auth,
             timeout=(10, 40),
@@ -173,28 +179,34 @@ def sync(root=DATA, end=None, full=False, get=requests.get):
         )
         if response.status_code != 200:
             raise ValueError("Consumption endpoint refused request")
-        with (folder / f"{page:05}.json").open("xb") as f:
+        requests_sent += 1
+        with (folder / f"{requests_sent:05}.json").open("xb") as f:
             f.write(response.content)
         body = response.json()
-        if page == 1:
-            expected = body["count"]
-        rows.extend(body["results"])
-        # Rebuild each page locally. Never send credentials to a server-supplied link.
-        if not body["next"]:
-            break
-        if not body["results"] or len(rows) >= expected:
-            raise ValueError("Invalid pagination")
-    else:
-        raise ValueError("Too many pages")
-    if len(rows) != expected:
-        raise ValueError("Incomplete download")
-    fresh, dupes = parse(rows)
-    if any(k < begin or k >= end for k in fresh):
-        raise ValueError("Unexpected interval")
+        rows = body["results"]
+        values, dupes = parse(rows)
+        if any(k < left or k >= right for k in values):
+            raise ValueError("Unexpected interval")
+        if body["next"] or len(rows) != body["count"] or dupes:
+            slots = (right - left) // STEP
+            if slots <= 1 or depth >= 6:
+                raise ValueError("Cannot obtain distinct intervals")
+            retries += 1
+            middle = left + (slots // 2) * STEP
+            read_window(left, middle, depth + 1)
+            read_window(middle, right, depth + 1)
+            return
+        fresh.update(values)
+
+    left = begin
+    while left < end:
+        right = min(end, left + timedelta(days=30))
+        read_window(left, right)
+        left = right
     common = old.keys() & fresh.keys()
     return dict(
         rows=len(fresh),
-        duplicates=dupes,
+        window_splits=retries,
         overlap=len(common),
         corrected=sum(old[k] != fresh[k] for k in common),
         missing=save(root, old | fresh, end),

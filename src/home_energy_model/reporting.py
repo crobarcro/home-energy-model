@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 
 from .battery import MODES
-from .demand import profile
+from .demand import coverage, coverage_note, profile
 from .economics import alternatives, compare, sensitivity
 from .solar import generation
 
@@ -159,7 +159,9 @@ def scenario(name, t, initial, frames, index, c, sens, variants):
     )
 
 
-def render(c, all_results, sections, daily, monthly, count, n, weather, digest):
+def render(c, all_results, sections, daily, monthly, info, weather, digest):
+    count, n = info["measured_intervals"], info["total_intervals"]
+    note = f"<aside>{escape(coverage_note(info))}</aside>" if count else ""
     source = (
         f"{count:,} measured intervals and {n - count:,} synthetic intervals"
         if count
@@ -170,6 +172,7 @@ def render(c, all_results, sections, daily, monthly, count, n, weather, digest):
     <title>{title}</title><style>{STYLE}</style><header><small>EDINBURGH · {c["year"]} REPLAY · {c["years"]} YEARS</small>
     <h1>{title}</h1><p>{c["panels"]} × {c["watts"]} W · {c["battery_kwh"]} kWh storage · {c["inverter_kw"]} kW inverter · £{c["capital_gbp"]:,.0f} initial cost</p>
     <p>{source}. {"Cached PVGIS weather" if weather else "Synthetic weather using pvlib reference days"}. All generation is simulated.</p></header>
+    {note}
     <aside>Illustrative investment scenarios. Check tariff eligibility, equipment quotes and actual demand before purchase. Go requires an EV charged at home. Optimisation assumes perfect information.</aside>
     <section><h2>Household and solar</h2><p>Annual consumption <strong>{daily.load.sum():,.0f} kWh</strong> · potential generation <strong>{daily.pv.sum():,.0f} kWh</strong></p>"""
     html += line({"Demand": daily.load, "Solar": daily.pv}, "January", "December", "kWh/day")
@@ -196,6 +199,9 @@ def run(c, tariffs, out, measurements=None, weather=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     index, load, measured = profile(c, measurements)
+    info = coverage(index, measured, load)
+    if info["measured_intervals"]:
+        print(coverage_note(info))
     pv = generation(c, index, weather)
     config = json.dumps(dict(site=c, tariffs=tariffs), sort_keys=True)
     digest = hashlib.sha256(
@@ -221,13 +227,11 @@ def run(c, tariffs, out, measurements=None, weather=None):
             monthly = daily.groupby(daily.index.strftime("%Y-%m")).sum()
             daily.to_csv(out / "daily.csv")
             monthly.to_csv(out / "monthly.csv")
-    report = render(
-        c, all_results, sections, daily, monthly, int(measured.sum()), len(index), weather, digest
-    )
+    report = render(c, all_results, sections, daily, monthly, info, weather, digest)
     (out / "index.html").write_text(report, encoding="utf-8")
     (out / "results.json").write_text(
         json.dumps(
-            dict(inputs=json.loads(config), fingerprint=digest, results=all_results),
+            dict(inputs=json.loads(config), fingerprint=digest, coverage=info, results=all_results),
             indent=2,
             allow_nan=False,
         )
