@@ -54,3 +54,20 @@ def test_measured_slots():
     assert x.sum() == pytest.approx(4000) and not mask.any()
     _, y, mask = profile(C, {i[0]: 0.123})
     assert y[0] == 0.123 and mask.sum() == 1 and np.array_equal(y[1:], x[1:])
+
+
+def test_optimiser_against_enumeration():
+    # One kWh of storage. Enumerate all discrete feasible controls.
+    from itertools import product
+
+    c = {**C, "battery_kwh": 1, "min_soc": 0, "round_trip": 1, "charge_kw": 2, "discharge_kw": 2}
+    load = np.array([0.0, 1, 0, 1, 1])
+    pv = np.array([0.0, 0, 1, 0, 0])
+    price = np.array([0.10, 0.25, 0.25, 0.25, 0.25])
+    options = []
+    for moves in product([0, 1], [0, -1], [0, 1], [0, -1], [0, -1]):
+        soc = np.cumsum(moves)
+        if min(soc) >= 0 and max(soc) <= 1 and soc[-1] == 0:
+            options.append(np.dot(price, np.maximum(load - pv + moves, 0)))
+    f = dispatch(load, pv, price < 0.25, price, c, "optimised")
+    assert f.cost_gbp.sum() == pytest.approx(min(options))

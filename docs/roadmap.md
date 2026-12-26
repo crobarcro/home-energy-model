@@ -10,3 +10,5 @@ Software selection complete. See [review](existing-software-review.md). Cloud pu
 Cloud smoke PR #2 tested install, CLI, lint and wheel on 3.12.14. Merged into this branch. Synthetic pvlib fixture generated in Cloud. Annual dispatch implemented. Physical flow, clock and SOC tests added. Household calibration pending.
 
 Octopus GET and CSV import implemented and fixture-tested. Live validation requires private configuration. Use full sync to revisit older gaps.
+
+Finance implemented with annual re-dispatch and a small exhaustive scheduling cross-check. Next generate and verify the HTML report.
