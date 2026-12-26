@@ -10,7 +10,6 @@ Run from the repository root.
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
-python -m pytest -q
 home-energy-model report
 ```
 
@@ -74,13 +73,15 @@ The cache must match the site geometry. Download a new file for a different pitc
 
 ## Development
 
+With the development environment above activated, run the same acceptance check as CI. If upgrading an existing checkout, refresh the development dependencies with `python -m pip install -e ".[dev]"` first.
+
 ```sh
-ruff check .
-ruff format --check .
-python scripts/privacy.py
-python -m pytest -q
-python -m build --wheel
+bash scripts/check.sh
 ```
+
+This command stops on failure. It checks the Git index for private files, runs Ruff, builds and installs a wheel in a temporary directory and runs pytest against that package. After installation it needs no credentials or network. Existing reports are untouched.
+
+The acceptance test runs the packaged CLI on the synthetic example. It audits every half-hour in the first year for five policies on each tariff, reconstructs bills including standing charges and checks the reported savings against grid-only on the same tariff. It also reconciles incremental storage returns and payback against the projected cash flows. These checks verify internal consistency. An investment estimate still needs representative demand, weather and applicable prices.
 
 [Cloud setup](docs/codex-cloud-setup.md) · [Software review](docs/existing-software-review.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)
 
