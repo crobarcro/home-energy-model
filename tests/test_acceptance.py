@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-POLICIES = ("baseline", "pv", "solar", "scheduled", "optimised")
+POLICIES = ("baseline", "pv", "solar", "scheduled", "adaptive", "optimised")
 # The interval CSV rounds each quantity to eight decimal places.
 EPS = 5e-8
 
@@ -26,8 +26,9 @@ def audit_flows(f, site, mode):
     assert np.isfinite(f.to_numpy(dtype=float)).all()
     assert (f >= -EPS).all().all()
     close(f.export, 0)
+    close(f.soc.iloc[-1], reserve)
     close(f.pv, f.direct + f.pv_charge + f.curtailed)
-    close(f.grid + f.pv, f.load + f.curtailed + f.loss + delta)
+    close(f.grid + f.pv, f.load + f.auxiliary + f.curtailed + f.loss + delta)
     close(delta, charge * eta - f.discharge / eta)
     close(f.loss, charge - f.discharge - delta)
     assert f.soc.min() >= reserve - EPS
@@ -81,6 +82,7 @@ def audit_finance(finance, site, capex, first_year):
     close(finance["nominal"], cash * (1 + site["inflation"]) ** years)
     discounted = cash / (1 + site["real_discount"]) ** years
     close(finance["npv"], discounted.sum(), 0.005)
+    close(finance["break_even_cost"], discounted[1:].sum(), 0.005)
     if first_year > 0:
         close(finance["simple"], capex / first_year, 0.001)
     else:
@@ -110,6 +112,7 @@ def test_synthetic_investment_report(tmp_path):
     for j, (name, tariff) in enumerate(tariffs.items()):
         cases = report["results"][name]
         assert set(cases) == set(POLICIES)
+        assert cases["optimised"]["saving"] >= max(r["saving"] for r in cases.values()) - EPS
         for mode in POLICIES:
             result = cases[mode]
             f = pd.read_csv(tmp_path / f"{j}-{mode}.csv", index_col="utc", parse_dates=["utc"])

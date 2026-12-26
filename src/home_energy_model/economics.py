@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .battery import MODES, dispatch, rates, summarise
+from .demand import anchor
 
 
 def metrics(real, c):
@@ -23,6 +24,7 @@ def metrics(real, c):
         payback=sustained(cash),
         discounted=sustained(present),
         npv=present.sum(),
+        break_even_cost=present[1:].sum(),
         irr=valid[0] if len(valid) == 1 else None,
         cumulative=cash.cumsum().tolist(),
         real=cash.tolist(),
@@ -38,11 +40,11 @@ def project(c, mode, savings, incremental=False):
     real = [-capex]
     for y, s in enumerate(savings):
         cost = 0 if incremental else c["maintenance_gbp"]
-        if y and not incremental and y % c["inverter_life"] == 0:
+        if not incremental and y + 1 < len(savings) and (y + 1) % c["inverter_life"] == 0:
             cost += c["inverter_replacement_gbp"]
         if battery:
             cost += c["battery_maintenance_gbp"]
-            if y and y % c["battery_life"] == 0:
+            if y + 1 < len(savings) and (y + 1) % c["battery_life"] == 0:
                 cost += c["battery_replacement_gbp"]
         real.append(s * (1 + c["real_price_growth"]) ** y - cost)
     return metrics(real, c)
@@ -82,7 +84,9 @@ def compare(c, t, index, load, pv, selected=MODES, keep=False):
     return initial, records
 
 
-def sensitivity(c, t, index, load, pv):
+def sensitivity(c, t, index, load, pv, measured=None):
+    if measured is None:
+        measured = np.zeros(len(load), bool)
     cases = []
     for label, changes, mult, demand, spread in [
         ("Lower demand", {}, 1, 0.75, 1),
@@ -93,7 +97,14 @@ def sensitivity(c, t, index, load, pv):
         ("Half price spread", {}, 1, 1, 0.5),
     ]:
         tariff = {**t, "night_p": t["day_p"] - spread * (t["day_p"] - t["night_p"])}
-        first, _ = compare({**c, **changes, "years": 1}, tariff, index, load * demand, pv * mult)
+        target = load.sum() * demand
+        if demand != 1 and (measured.all() or target < load[measured].sum()):
+            cases.append(
+                dict(case=f"{label} (inconsistent target)", **{mode: None for mode in MODES[1:]})
+            )
+            continue
+        scenario = anchor(load, measured, target)
+        first, _ = compare({**c, **changes, "years": 1}, tariff, index, scenario, pv * mult)
         cases.append(dict(case=label, **{mode: first[mode]["saving"] for mode in MODES[1:]}))
     return pd.DataFrame(cases)
 

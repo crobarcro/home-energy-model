@@ -31,11 +31,11 @@ def test_partial_coverage_and_calibration():
     _, y, mask = profile(c, fragmented)
     info = coverage(i, mask, y)
     assert info["complete_days"] == 0 and info["internal_gaps"] == 335
-    assert not info["calibrated"] and "uncalibrated" in coverage_note(info)
-    assert np.array_equal(x[~mask], y[~mask])
+    assert not info["enough_days"] and "fixed" in coverage_note(info)
+    assert np.isclose(y.sum(), 4000)
     for day, slots in [("2026-03-26", 334), ("2026-10-22", 338)]:
         week = pd.date_range(day, periods=slots, freq="30min", tz="Europe/London").tz_convert("UTC")
         _, y, mask = profile(c, dict.fromkeys(week, 0.25))
         info = coverage(i, mask, y)
-        assert info["complete_days"] == 7 and info["calibrated"]
-        assert np.isclose(y.sum(), 4000 * 0.25 * slots / x[mask].sum())
+        assert info["complete_days"] == 7 and info["enough_days"]
+        assert np.isclose(y.sum(), 4000)

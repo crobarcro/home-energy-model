@@ -21,6 +21,7 @@ def main():
         cmd = commands.add_parser(name)
         cmd.add_argument("--site", type=Path, default=Path("config/site.example.yaml"))
         if name == "weather":
+            cmd.add_argument("--provider", choices=["pvgis", "open-meteo"], default="pvgis")
             cmd.add_argument("--year", type=int, required=True)
             cmd.add_argument("--out", type=Path, required=True)
         else:
@@ -33,11 +34,12 @@ def main():
         import yaml
 
         from .reporting import run
-        from .solar import fetch_weather
+        from .solar import fetch_archive, fetch_weather
 
         site = yaml.safe_load(args.site.read_text())
         if args.command == "weather":
-            fetch_weather(site, args.year, args.out)
+            fetch = fetch_weather if args.provider == "pvgis" else fetch_archive
+            fetch(site, args.year, args.out)
             return
         tariffs = yaml.safe_load(args.tariffs.read_text())
         out = args.out or Path("reports/measured" if args.measured else "reports/synthetic")

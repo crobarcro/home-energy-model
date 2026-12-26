@@ -5,6 +5,7 @@ import io
 import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import requests
 from requests.auth import AuthBase, HTTPBasicAuth
@@ -151,36 +152,56 @@ def sync(root=DATA, end=None, full=False, get=requests.get):
     if end <= begin:
         raise ValueError("Empty collection window")
     folder = archive(root)
-    # Avoid offset pagination across a changing or inconsistently ordered result set.
-    # 30 UTC days fit in one requested page. Subdivide if a smaller cap is applied.
+    # Keep requests bounded. Offset pages may overlap even within one snapshot.
     fresh = {}
     requests_sent = 0
     retries = 0
 
     def read_window(left, right, depth=0):
         nonlocal requests_sent, retries
-        response = get(
-            url,
-            params=dict(
-                period_from=z(left), period_to=z(right), order_by="period", page_size=1500, page=1
-            ),
-            auth=auth,
-            timeout=(10, 40),
-            allow_redirects=False,
-        )
-        if response.status_code != 200:
-            raise ValueError("Consumption endpoint refused request")
-        requests_sent += 1
-        with (folder / f"{requests_sent:05}.json").open("xb") as f:
-            f.write(response.content)
-        body = response.json()
-        rows = body["results"]
+        rows = []
+        page = 1
+        count = None
+        while True:
+            response = get(
+                url,
+                params=dict(
+                    period_from=z(left),
+                    period_to=z(right),
+                    order_by="period",
+                    page_size=1500,
+                    page=page,
+                ),
+                auth=auth,
+                timeout=(10, 40),
+                allow_redirects=False,
+            )
+            if response.status_code != 200:
+                raise ValueError("Consumption endpoint refused request")
+            requests_sent += 1
+            with (folder / f"{requests_sent:05}.json").open("xb") as f:
+                f.write(response.content)
+            body = response.json()
+            if count is None:
+                count = body["count"]
+            if count != body["count"]:
+                break
+            rows.extend(body["results"])
+            if not body["next"] or not body["results"] or len(rows) >= count:
+                break
+            # Only use the expected page number. Never send auth to a supplied URL.
+            if parse_qs(urlsplit(body["next"]).query).get("page") != [str(page + 1)]:
+                break
+            page += 1
         values, dupes = parse(rows)
-        if any(k < left or k >= right for k in values):
+        if any(k < left or k > right for k in values):
             raise ValueError("Unexpected interval")
-        if body["next"] or len(rows) != body["count"] or dupes:
+        # Some responses include an interval starting exactly at period_to.
+        # Count it above, but only its owning half-open window can import it.
+        values.pop(right, None)
+        if body["next"] or len(rows) != count or count != body["count"] or dupes:
             slots = (right - left) // STEP
-            if slots <= 1 or depth >= 6:
+            if slots <= 1 or depth >= 11:
                 raise ValueError("Cannot obtain distinct intervals")
             retries += 1
             middle = left + (slots // 2) * STEP

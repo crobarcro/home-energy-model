@@ -51,6 +51,8 @@ def resolve():
     values = {k: os.environ[k] for k in (*FIELDS, BASIC) if os.getenv(k)}
     if not values and REFERENCE.is_file():
         values = _zoho()
+    if isinstance(values.get(MPAN), str):
+        values[MPAN] = values[MPAN].strip()
     if (
         set(values) not in (set(FIELDS), {BASIC, MPAN, SERIAL})
         or any(

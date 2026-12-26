@@ -103,3 +103,24 @@ def test_csv_merge(tmp_path):
     path = Path("data/fixtures/synthetic_demand.csv")
     assert o.import_csv(path, tmp_path)["rows"] == 2
     assert o.import_csv(path, tmp_path)["duplicates"] == 2
+
+
+def test_inclusive_end_and_paged_overlap(tmp_path, fake_meter, monkeypatch):
+    monkeypatch.setenv("OCTOPUS_MPAN", "  " + "0" * 13 + "\n")
+
+    def paged(records, more):
+        body = dict(count=3, results=records, next="?page=2" if more else None)
+        return Mock(status_code=200, content=json.dumps(body).encode(), json=lambda: body)
+
+    get = Mock(
+        side_effect=[
+            paged([row(0, 0), row(1, 1)], True),
+            paged([row(1, 1)], False),
+            reply([row(0, 0), row(1, 1)]),
+            reply([row(1, 1), row(2, 2)]),
+        ]
+    )
+    result = o.sync(tmp_path, o.START + o.STEP * 2, get=get)
+    assert result["window_splits"] == 1
+    assert get.call_args_list[1].kwargs["params"]["page"] == 2
+    assert o.load(tmp_path) == {o.START: 0, o.START + o.STEP: 1}
