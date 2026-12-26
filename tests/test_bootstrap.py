@@ -29,10 +29,14 @@ def test_privacy_checks_staged_version(tmp_path, monkeypatch):
     assert check()
 
 
-def test_import_helper_csv(tmp_path):
+def test_import_helper_csv(tmp_path, monkeypatch):
     import shutil
     import subprocess
 
+    from home_energy_model import credentials
+
+    for key in (*credentials.FIELDS, credentials.BASIC):
+        monkeypatch.delenv(key, raising=False)
     for folder in ("scripts", ".venv/bin"):
         (tmp_path / folder).mkdir(parents=True)
     shutil.copy("scripts/import-octopus.sh", tmp_path / "scripts")

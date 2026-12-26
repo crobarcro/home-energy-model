@@ -2,7 +2,7 @@ import argparse
 import os
 from pathlib import Path
 
-from . import octopus
+from . import credentials, octopus
 
 
 def main():
@@ -12,6 +12,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     api = commands.add_parser("octopus").add_subparsers(dest="action", required=True)
     api.add_parser("status")
+    api.add_parser(
+        "check", help="Validate credential format offline, including a configured vault lookup"
+    )
     api.add_parser("sync").add_argument("--full", action="store_true")
     api.add_parser("import").add_argument("csv", type=Path)
     for name in ("simulate", "report", "weather"):
@@ -49,17 +52,24 @@ def main():
         if args.action == "status":
             values = octopus.load()
             print(
-                "Configured:",
-                octopus.configured(),
+                "Environment fields present:",
+                any(os.getenv(k) for k in (*credentials.FIELDS, credentials.BASIC)),
+                "Zoho reference present:",
+                credentials.REFERENCE.is_file(),
                 "Stored:",
                 len(values),
                 "Missing since installation:",
                 len(octopus.missing(values, octopus.START, octopus.now())),
             )
+        elif args.action == "check":
+            credentials.resolve()
+            print("Credential format OK. No request sent to Octopus.")
         elif args.action == "sync":
             print(octopus.sync(full=args.full))
         else:
             print(octopus.import_csv(args.csv))
+    except credentials.CredentialError as error:
+        parser.error(str(error))
     except Exception:
         parser.error(
             "Collection failed. Check credentials, network, CSV format or conflicting intervals. Private details suppressed."
