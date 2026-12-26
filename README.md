@@ -4,7 +4,7 @@ Estimate the incremental value of domestic solar and storage under a physical ze
 
 ## Reproduce the comparison
 
-Run from the repository root. While PR #1 is open, check out `feat/energy-foundations`.
+Run from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -22,19 +22,16 @@ Copy the example YAML files to ignored `config/site.yaml` and `config/tariffs.ya
 
 ## Add private readings
 
-Read the [credential guide](docs/codex-cloud-setup.md). Keep personal data off GitHub. The following Bash subshell prompts without echoing values or writing them to shell history. Use a trusted computer.
+On a trusted Linux machine, run the following from a fresh clone. Python 3.10–3.12 with venv support is needed. The script creates .venv if needed and installs dependencies before asking for credentials.
 
 ```bash
-(
-  read -rs -p 'Octopus API key  ' OCTOPUS_API_KEY && echo
-  read -rs -p 'Import MPAN  ' OCTOPUS_MPAN && echo
-  read -rs -p 'Meter serial  ' OCTOPUS_METER_SERIAL && echo
-  export OCTOPUS_API_KEY OCTOPUS_MPAN OCTOPUS_METER_SERIAL
-  home-energy-model octopus sync --full
-)
-home-energy-model octopus status
-home-energy-model report --measured
+bash scripts/import-octopus.sh
+xdg-open reports/measured/index.html
 ```
+
+Use [Octopus Developer settings](https://octopus.energy/dashboard/developer/) to obtain your API key. Enter it, the 13-digit electricity import MPAN and the matching electricity meter serial at the hidden prompts. The credentials are passed to the sync process only. No secrets file is created. Alternatively, supply a private CSV outside the checkout with `bash scripts/import-octopus.sh ~/Downloads/usage.csv`. Do not run a fork or unreviewed pull request with credentials. The report combines actual intervals with synthetic estimates for the rest of the selected year.
+
+The repository is public. Keep source data and outputs private. For Git development on a fresh clone, enable the staged-file guard with `git config --local core.hooksPath .githooks` after reviewing it. If you already use Git hooks, integrate `python3 scripts/privacy.py` into your existing hook instead. The guard is heuristic. Review staged changes before every commit. See the [credential guide](docs/codex-cloud-setup.md) for personal vault setup.
 
 Use `octopus sync` for updates with a three-day overlap. Use `--full` to revisit old gaps. The first request starts on 29 November 2026. Missing slots include any pre-installation hours that day and late supplier readings. Source files stay in data/raw. Use data/processed/consumption.csv and missing.csv locally. The meter present before installation has no assumed half-hour data. For an existing CSV:
 

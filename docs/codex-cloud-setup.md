@@ -19,9 +19,9 @@ fi
 git status
 ```
 
-After merging, refresh main, run the script, review settings, Apply to this chat and Save for future chats (or Republish). Check for Environment published and start a fresh task. Refresh alone need not reinstall dependencies. Test a feature branch and open a PR. Actions requires remaining included minutes or an approved runner. No paid infrastructure is configured.
+After merging, refresh main, run the script, review settings, Apply to this chat and Save for future chats (or Republish). Check for Environment published and start a fresh task. Refresh alone need not reinstall dependencies. Test a feature branch and open a PR. Public CI uses standard GitHub-hosted runners. No paid infrastructure is configured.
 
-## Private collection later
+## Private collection
 
 Use [Developer settings](https://octopus.energy/dashboard/developer/) for the API key, electricity import MPAN and matching meter serial (check the electricity bill or meter details if needed). Keep them out of chat, GitHub, shell history and reports. Treat the key as privileged. Prefer running locally in a trusted shell with a private password manager. No .env file is loaded automatically.
 
