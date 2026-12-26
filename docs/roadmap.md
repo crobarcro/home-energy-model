@@ -12,3 +12,5 @@ Cloud smoke PR #2 tested install, CLI, lint and wheel on 3.12.14. Merged into th
 Octopus GET and CSV import implemented and fixture-tested. Live validation requires private configuration. Use full sync to revisit older gaps.
 
 Finance implemented with annual re-dispatch and a small exhaustive scheduling cross-check. Next generate and verify the HTML report.
+
+Static reporting and CLI wired. Automated repeat generation, cash-flow, storage, synthetic OC and DST tests included.

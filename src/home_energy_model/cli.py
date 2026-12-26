@@ -14,7 +14,37 @@ def main():
     api.add_parser("status")
     api.add_parser("sync").add_argument("--full", action="store_true")
     api.add_parser("import").add_argument("csv", type=Path)
+    for name in ("simulate", "report", "weather"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--site", type=Path, default=Path("config/site.example.yaml"))
+        if name == "weather":
+            cmd.add_argument("--year", type=int, required=True)
+            cmd.add_argument("--out", type=Path, required=True)
+        else:
+            cmd.add_argument("--tariffs", type=Path, default=Path("config/tariffs.example.yaml"))
+            cmd.add_argument("--weather", type=Path)
+            cmd.add_argument("--measured", action="store_true")
+            cmd.add_argument("--out", type=Path)
     args = parser.parse_args()
+    if args.command != "octopus":
+        import yaml
+
+        from .reporting import run
+        from .solar import fetch_weather
+
+        site = yaml.safe_load(args.site.read_text())
+        if args.command == "weather":
+            fetch_weather(site, args.year, args.out)
+            return
+        tariffs = yaml.safe_load(args.tariffs.read_text())
+        out = args.out or Path("reports/measured" if args.measured else "reports/synthetic")
+        results = run(site, tariffs, out, octopus.load() if args.measured else None, args.weather)
+        for name, cases in results.items():
+            print(name, "year-one bill savings (GBP)")
+            for mode, v in cases.items():
+                print(f"  {mode:12} {v['saving']:8.2f}")
+        print(out / "index.html")
+        return
     try:
         if args.action == "status":
             values = octopus.load()
