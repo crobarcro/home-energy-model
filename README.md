@@ -33,6 +33,8 @@ Use [Octopus Developer settings](https://octopus.energy/dashboard/developer/) to
 
 The repository is public. Keep source data and outputs private. For Git development on a fresh clone, enable the staged-file guard with `git config --local core.hooksPath .githooks` after reviewing it. If you already use Git hooks, integrate `python3 scripts/privacy.py` into your existing hook instead. The guard is heuristic. Review staged changes before every commit. See the [credential guide](docs/codex-cloud-setup.md) for personal vault setup.
 
+If a previous download reported duplicates or unexpected gaps, rerun the helper without a CSV for a full backfill. Prior raw responses are preserved. The HTML and results.json distinguish measured energy from annual estimates. The internal gap count covers only the span between the earliest and latest recorded half-hours in the model year. Fewer than seven complete UK days leaves the synthetic demand scale unchanged. Compare at least one complete day against the supplier before relying on projections.
+
 Use `octopus sync` for updates with a three-day overlap. Use `--full` to revisit old gaps. The first request starts on 29 November 2026. Missing slots include any pre-installation hours that day and late supplier readings. Source files stay in data/raw. Use data/processed/consumption.csv and missing.csv locally. The meter present before installation has no assumed half-hour data. For an existing CSV:
 
 ```sh

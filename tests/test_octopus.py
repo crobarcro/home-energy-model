@@ -33,10 +33,21 @@ def test_csv_and_dst():
         o.timestamp("2026-10-25T01:00:00")
 
 
-def test_sync(tmp_path, monkeypatch):
+@pytest.fixture
+def fake_meter(monkeypatch):
     for key, s in zip(["API_KEY", "MPAN", "METER_SERIAL"], ["dummy", "0" * 13, "TEST"]):
         monkeypatch.setenv("OCTOPUS_" + key, s)
     monkeypatch.delenv("OCTOPUS_BASIC_B64", raising=False)
+
+
+def reply(rows, more=False):
+    body = dict(
+        count=len(rows) + int(more), results=rows, next="https://invalid.example" if more else None
+    )
+    return Mock(status_code=200, content=json.dumps(body).encode(), json=lambda: body)
+
+
+def test_sync(tmp_path, fake_meter):
     calls = []
 
     def get(url, params, **kwargs):
@@ -44,25 +55,48 @@ def test_sync(tmp_path, monkeypatch):
             url.startswith(o.HOST + "/v1/electricity-meter-points/")
             and not kwargs["allow_redirects"]
         )
+        assert params["page"] == 1
         calls.append(params)
-        first = params["page"] == 1
-        body = dict(
-            count=2,
-            results=[row(0 if first else 160, 1)],
-            next="https://invalid.example" if first else None,
-        )
-        return Mock(status_code=200, content=json.dumps(body).encode(), json=lambda: body)
+        if len(calls) == 1:
+            return reply([row(160, 1)], True)
+        return reply([row(0 if len(calls) == 2 else 160, 1)])
 
     end = o.START + 161 * o.STEP
-    assert o.sync(tmp_path, end, get=get)["missing"] == 159
+    result = o.sync(tmp_path, end, get=get)
+    assert result["missing"] == 159 and result["window_splits"] == 1
+    assert calls[1]["period_to"] == calls[2]["period_from"]
     files = list((tmp_path / "raw").glob("*/*.json"))
-    assert len(files) == 2
+    assert len(files) == 3
     before = files[0].read_bytes()
-    with pytest.raises(ValueError):
-        o.sync(tmp_path, end, get=get)
+    assert o.sync(tmp_path, end, get=get)["overlap"] == 1
     assert calls[-1]["period_from"] == o.z(o.START + 16 * o.STEP)
-    assert o.sync(tmp_path, end, full=True, get=get)["overlap"] == 2
     assert files[0].read_bytes() == before and len(o.load(tmp_path)) == 2
+
+
+def test_duplicate_batch_recovered_without_offset(tmp_path, fake_meter):
+    get = Mock(side_effect=[reply([row(1, 1), row(1, 1)]), reply([row(0, 1)]), reply([row(1, 1)])])
+    r = o.sync(tmp_path, o.START + 2 * o.STEP, get=get)
+    assert r["rows"] == 2 and r["missing"] == 0 and r["window_splits"] == 1
+    with pytest.raises(ValueError):
+        o.sync(tmp_path, o.START + o.STEP, get=Mock(return_value=reply([row(0, 1)] * 2)))
+    assert len(o.load(tmp_path)) == 2
+
+
+def test_month_windows_random_order_and_rollback(tmp_path, fake_meter):
+    end = o.START + o.timedelta(days=32)
+
+    def get(url, params, **kwargs):
+        start = (o.timestamp(params["period_from"]) - o.START) // o.STEP
+        stop = (o.timestamp(params["period_to"]) - o.START) // o.STEP
+        assert stop - start <= params["page_size"]
+        return reply([row(i, 1) for i in reversed(range(start, stop))])
+
+    assert o.sync(tmp_path, end, get=get)["missing"] == 0
+    assert len(list((tmp_path / "raw").glob("*/*.json"))) == 2
+    get = Mock(side_effect=[reply([row(0, 42)]), reply([row(0, 12)])])
+    with pytest.raises(ValueError):
+        o.sync(tmp_path, end, full=True, get=get)
+    assert o.load(tmp_path)[o.START] == 1
 
 
 def test_csv_merge(tmp_path):
