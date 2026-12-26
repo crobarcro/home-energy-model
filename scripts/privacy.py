@@ -11,9 +11,10 @@ ALLOWED = {
     "data/processed/.gitkeep",
     "data/raw/.gitkeep",
     "data/fixtures/synthetic_demand.csv",
+    "data/fixtures/synthetic_poa.csv",
 }
 BLOCK = re.compile(
-    r"(?im)(?:^\s*(?:export\s+)?(?:octopus_(?:api_key|mpan|meter_serial)|api_key|password|token)"
+    r"(?im)(?:^\s*(?:export\s+)?(?:octopus_(?:api_key|basic_b64|mpan|meter_serial)|api_key|password|token)"
     r"\s*[:=][ \t]*[\"']?[^\s\"']|\b\d{13}\b|\bsk_live_[\w-]+|gh[pousr]_[\w]{20,}"
     r"|github_pat_\w+|-----BEGIN [A-Z ]*PRIVATE KEY|\b[A-Z]\d{2}[A-Z]\d{6,10}\b"
     r"|/electricity-meter-points/\d+|authorization:\s*(?:basic|bearer)\s+[a-z0-9+/=]{12,})"

@@ -1,0 +1,12 @@
+Flexible:
+  day_p: 26.11
+  night_p: 26.11
+  start: "00:30"
+  end: "05:30"
+  standing_p: 60.69
+Go:
+  day_p: 33.4512
+  night_p: 9.4
+  start: "00:30"
+  end: "05:30"
+  standing_p: 61.4414
