@@ -10,7 +10,12 @@ from .demand import coverage, coverage_note, profile
 from .economics import alternatives, compare, sensitivity
 from .solar import generation
 
-LABELS = dict(zip(MODES, ["Grid only", "PV alone", "Solar charging", "Night timer", "Optimised"]))
+LABELS = dict(
+    zip(
+        MODES,
+        ["Grid only", "PV alone", "Solar charging", "Night timer", "Adaptive", "Perfect foresight"],
+    )
+)
 STYLE = """
 *{box-sizing:border-box}
 body{font:16px/1.55 system-ui,sans-serif;color:#173947;background:#f3f5f3;margin:auto;max-width:1100px;padding:3vw}
@@ -29,7 +34,7 @@ aside{background:#fff4d5;padding:12px 16px;border-left:4px solid #e6ae32}summary
 
 
 def fmt(n, places=0):
-    return "—" if n is None else f"{n:,.{places}f}"
+    return "—" if n is None or n != n else f"{n:,.{places}f}"
 
 
 def table(cols, rows):
@@ -40,7 +45,7 @@ def table(cols, rows):
 
 
 def line(series, left, right, unit):
-    colors = ["#006b65", "#cc6900", "#5947aa", "#19689c"]
+    colors = ["#006b65", "#cc6900", "#5947aa", "#19689c", "#ab2645"]
     low = min(0, min(min(x) for x in series.values()))
     high = max(0, max(max(x) for x in series.values()))
 
@@ -82,6 +87,7 @@ def scenario(name, t, initial, frames, index, c, sens, variants):
                 fmt(v["cost_gbp"]),
                 fmt(v["saving"]),
                 fmt(f.get("simple"), 1),
+                fmt(f.get("payback")),
                 fmt(f.get("discounted")),
                 fmt(f.get("npv")),
                 fmt(f["irr"] * 100, 1) if f.get("irr") is not None else "—",
@@ -89,7 +95,17 @@ def scenario(name, t, initial, frames, index, c, sens, variants):
             ]
         )
     html += table(
-        ["Policy", "Bill £", "Saved £", "Simple yr", "Disc. yr", "NPV £", "IRR %", "Battery NPV £"],
+        [
+            "Policy",
+            "Bill £",
+            "Saved £",
+            "Simple yr",
+            "Sustained yr",
+            "Disc. yr",
+            "NPV £",
+            "IRR %",
+            "Battery NPV £",
+        ],
         rows,
     )
     html += "<p>Bill savings compare with grid only on this tariff. Simple payback uses first-year savings after upkeep. Discounted payback is the first year after which cumulative discounted cash stays non-negative. A dash indicates no recovery, no unique IRR or an inapplicable measure.</p>"
@@ -138,7 +154,7 @@ def scenario(name, t, initial, frames, index, c, sens, variants):
         if not mask.any():
             continue
         f = frames["optimised"][mask]
-        html += f"<h3>{local[mask][0]:%d %B} · optimised, half-hourly</h3>" + line(
+        html += f"<h3>{local[mask][0]:%d %B} · perfect foresight, half-hourly</h3>" + line(
             {"Demand": f.load, "Solar available": f.pv, "Grid": f.grid, "Battery stored": f.soc},
             "00:00",
             "23:30",
@@ -163,7 +179,7 @@ def render(c, all_results, sections, daily, monthly, info, weather, digest):
     count, n = info["measured_intervals"], info["total_intervals"]
     note = f"<aside>{escape(coverage_note(info))}</aside>" if count else ""
     source = (
-        f"{count:,} measured intervals and {n - count:,} synthetic intervals"
+        f"{count:,} measured intervals and {n - count:,} estimated intervals"
         if count
         else "Synthetic demand throughout"
     )
@@ -171,9 +187,9 @@ def render(c, all_results, sections, daily, monthly, info, weather, digest):
     html = f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{title}</title><style>{STYLE}</style><header><small>EDINBURGH · {c["year"]} REPLAY · {c["years"]} YEARS</small>
     <h1>{title}</h1><p>{c["panels"]} × {c["watts"]} W · {c["battery_kwh"]} kWh storage · {c["inverter_kw"]} kW inverter · £{c["capital_gbp"]:,.0f} initial cost</p>
-    <p>{source}. {"Cached PVGIS weather" if weather else "Synthetic weather using pvlib reference days"}. All generation is simulated.</p></header>
+    <p>{source}. {"Cached hourly weather" if weather else "Synthetic weather using pvlib reference days"}. All generation is simulated.</p></header>
     {note}
-    <aside>Illustrative investment scenarios. Check tariff eligibility, equipment quotes and actual demand before purchase. Go requires an EV charged at home. Optimisation assumes perfect information.</aside>
+    <aside>Illustrative investment scenarios. Check tariff eligibility, equipment quotes and actual demand before purchase. Go requires an EV charged at home. Adaptive charging uses the last seven days. Perfect foresight is an upper bound.</aside>
     <section><h2>Household and solar</h2><p>Annual consumption <strong>{daily.load.sum():,.0f} kWh</strong> · potential generation <strong>{daily.pv.sum():,.0f} kWh</strong></p>"""
     html += line({"Demand": daily.load, "Solar": daily.pv}, "January", "December", "kWh/day")
     html += table(
@@ -190,7 +206,7 @@ def render(c, all_results, sections, daily, monthly, info, weather, digest):
     html += "</section>" + "".join(sections)
     html += f"""<section><h2>What drives the result</h2><p>Real discount {c["real_discount"]:.1%}, inflation {c["inflation"]:.1%}, real electricity trend {c["real_price_growth"]:.1%}. PV loses {c["pv_fade"]:.1%} a year and the battery loses {c["battery_fade"]:.1%} of capacity a year. The model repeats the weather and load year, recalculating dispatch as equipment ages.</p>
     <p>PV alone costs £{c["pv_only_gbp"]:,}. Annual upkeep is £{c["maintenance_gbp"]} plus £{c["battery_maintenance_gbp"]} with storage. The inverter costs £{c["inverter_replacement_gbp"]} every {c["inverter_life"]} years and the battery £{c["battery_replacement_gbp"]} every {c["battery_life"]} years. No residual value.</p>
-    <p>Example rates use December 2026 South Scotland snapshots from <a href="https://octospy.co.uk/flexible-rates/">Flexible</a> and <a href="https://kilowatts.uk/home-energy-tariffs/octopus-energy-octopus-go/">Go</a>. Replace with a current quote. Perfect forecasts, flat conversion efficiency and no standby consumption can overstate achievable savings.</p>
+    <p>Example rates use December 2026 South Scotland snapshots from <a href="https://octospy.co.uk/flexible-rates/">Flexible</a> and <a href="https://kilowatts.uk/home-energy-tariffs/octopus-energy-octopus-go/">Go</a>. Replace with a current quote. Assumed standby is {c.get("pv_standby_w", 0)} W for PV plus {c.get("battery_standby_w", 0)} W with storage. Check conversion efficiency and standby draw.</p>
     <p>Input fingerprint · {digest[:16]}</p></section></html>"""
     return html
 
@@ -200,6 +216,11 @@ def run(c, tariffs, out, measurements=None, weather=None):
     out.mkdir(parents=True, exist_ok=True)
     index, load, measured = profile(c, measurements)
     info = coverage(index, measured, load)
+    info.update(
+        mode=c.get("demand_mode", "anchored"),
+        annual_kwh=float(load.sum()),
+        estimated_kwh=float(load[~measured].sum()),
+    )
     if info["measured_intervals"]:
         print(coverage_note(info))
     pv = generation(c, index, weather)
@@ -212,7 +233,7 @@ def run(c, tariffs, out, measurements=None, weather=None):
     for j, (name, t) in enumerate(tariffs.items()):
         initial, frames = compare(c, t, index, load, pv, keep=True)
         all_results[name] = initial
-        sens = sensitivity(c, t, index, load, pv)
+        sens = sensitivity(c, t, index, load, pv, measured)
         variants = alternatives(c, initial)
         sections.append(scenario(name, t, initial, frames, index, c, sens, variants))
         for mode, frame in frames.items():

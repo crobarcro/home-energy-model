@@ -41,6 +41,61 @@ def fetch_weather(c, year, path):
         json.dump(raw, f)
 
 
+def fetch_archive(c, year, path):
+    """Open-Meteo ERA5 hourly means refer to the preceding hour."""
+    import requests
+
+    response = requests.get(
+        "https://archive-api.open-meteo.com/v1/archive",
+        params={
+            "latitude": c["lat"],
+            "longitude": c["lon"],
+            "tilt": c["pitch"],
+            "azimuth": c["azimuth"] - 180,
+            "models": "era5",
+            "wind_speed_unit": "ms",
+            "timezone": "GMT",
+            "start_date": f"{year}-01-01",
+            "end_date": f"{year + 1}-01-01",
+            "hourly": "global_tilted_irradiance,temperature_2m,wind_speed_10m,shortwave_radiation",
+        },
+        timeout=90,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    raw = response.json()
+    raw["site"] = {k: c[k] for k in GEOMETRY}
+    raw["provider"] = "Open-Meteo ERA5"
+    raw["year"] = year
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x") as f:
+        json.dump(raw, f)
+
+
+def archive_hourly(raw):
+    year = raw["year"]
+    h = pd.DataFrame(raw["hourly"])
+    expected = pd.date_range(str(year), f"{year + 1}-01-01 23:00", freq="h", tz="UTC")
+    if raw["utc_offset_seconds"] != 0 or not pd.DatetimeIndex(
+        pd.to_datetime(h.time, utc=True)
+    ).equals(expected):
+        raise ValueError("Incomplete ERA5 hourly weather")
+    # Radiation is the average over (t-1h, t]. Interpolate instantaneous
+    # ambient observations to the midpoint of that same hour.
+    w = h.wind_speed_10m.rolling(2).mean()
+    a = h.temperature_2m.rolling(2).mean()
+    return pd.DataFrame(
+        {
+            "time": expected[:-24].strftime("%Y%m%d:%H%M"),
+            "Gb(i)": h.global_tilted_irradiance.iloc[1:-23].to_numpy(),
+            "Gd(i)": 0,
+            "Gr(i)": 0,
+            "T2m": a.iloc[1:-23].to_numpy(),
+            "WS10m": w.iloc[1:-23].to_numpy(),
+        }
+    )
+
+
 def dc_factor(poa, air, wind):
     import pvlib
 
@@ -70,7 +125,11 @@ def generation(c, index, weather=None):
         raw = json.loads(Path(weather).read_text())
         if any(raw["site"][k] != c[k] for k in GEOMETRY):
             raise ValueError("PVGIS geometry mismatch")
-        h = pd.DataFrame(raw["outputs"]["hourly"])
+        h = (
+            archive_hourly(raw)
+            if raw.get("provider") == "Open-Meteo ERA5"
+            else pd.DataFrame(raw["outputs"]["hourly"])
+        )
         times = pd.to_datetime(h.time, format="%Y%m%d:%H%M", utc=True).dt.floor("h")
         if len(h) != len(index) // 2 or not np.array_equal(
             times.dt.strftime("%m%d%H"), index[::2].strftime("%m%d%H")

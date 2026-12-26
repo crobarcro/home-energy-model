@@ -29,5 +29,5 @@ def test_replacements():
     whole = project(c, "solar", [50] * 4)
     pv = project(c, "pv", [30] * 4)
     part = project(c, "solar", [20] * 4, True)
-    assert whole["real"] == [-150, 45, 45, 25, 35]
+    assert whole["real"] == [-150, 45, 25, 35, 45]
     assert whole["npv"] - pv["npv"] == part["npv"]

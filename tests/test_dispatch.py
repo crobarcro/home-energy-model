@@ -31,13 +31,14 @@ def test_energy_and_limits(mode):
     assert np.allclose(delta, ch * np.sqrt(0.9) - f.discharge / np.sqrt(0.9))
     assert np.allclose(delta + f.loss, ch - f.discharge)
     assert f.soc.min() >= start - 1e-8 and f.soc.max() <= 5.1 + 1e-8
-    if mode == "optimised":
-        assert abs(f.soc.iloc[-1] - start) < 1e-8
+    assert abs(f.soc.iloc[-1] - start) < 1e-8
 
 
 def test_saturation():
     n = 10
-    f = dispatch(np.zeros(n), np.ones(n) * 2, np.zeros(n, bool), np.ones(n), C, "solar")
+    f = dispatch(
+        np.zeros(n), np.ones(n) * 2, np.zeros(n, bool), np.ones(n), C, "solar", cyclic=False
+    )
     assert f.soc.iloc[-1] == pytest.approx(5.1)
     assert f.curtailed.iloc[-1] == 2
 
@@ -53,7 +54,7 @@ def test_measured_slots():
     i, x, mask = profile(C)
     assert x.sum() == pytest.approx(4000) and not mask.any()
     _, y, mask = profile(C, {i[0]: 0.123})
-    assert y[0] == 0.123 and mask.sum() == 1 and np.array_equal(y[1:], x[1:])
+    assert y[0] == 0.123 and mask.sum() == 1 and np.isclose(y.sum(), 4000)
 
 
 def test_optimiser_against_enumeration():
@@ -71,3 +72,28 @@ def test_optimiser_against_enumeration():
             options.append(np.dot(price, np.maximum(load - pv + moves, 0)))
     f = dispatch(load, pv, price < 0.25, price, c, "optimised")
     assert f.cost_gbp.sum() == pytest.approx(min(options))
+
+
+def test_standby_terminal_and_cheap_discharge():
+    c = dict(C, battery_standby_w=20)
+    f = dispatch(np.zeros(2), np.zeros(2), np.ones(2, bool), np.ones(2), c, "scheduled")
+    assert f.grid_charge.sum() == pytest.approx(0)
+    assert f.grid.sum() == pytest.approx(0.02)
+    load = np.array([0.0, 1.0, 0.0])
+    pv = np.array([1.0, 0.0, 0.0])
+    prices = np.array([0.3, 0.1, 0.3])
+    f = dispatch(load, pv, prices < 0.2, prices, C, "optimised")
+    assert f.discharge.iloc[1] == pytest.approx(0.9)
+    assert f.soc.iloc[-1] == pytest.approx(0.51)
+
+
+def test_adaptive_only_learns_from_completed_windows():
+    cheap = np.tile([True, True, False, False], 12)
+    prices = np.where(cheap, 0.1, 0.4)
+    load = np.full(48, 0.3)
+    pv = np.zeros(48)
+    first = dispatch(load, pv, cheap, prices, C, "adaptive", cyclic=False)
+    pv[-2:] = 1
+    second = dispatch(load, pv, cheap, prices, C, "adaptive", cyclic=False)
+    np.testing.assert_allclose(first.grid_charge, second.grid_charge)
+    assert second.grid_charge.sum() > 0
